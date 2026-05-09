@@ -1,0 +1,47 @@
+services:
+  terraform:
+    image: hashicorp/terraform:1.8
+    working_dir: /workspace/iac/database
+    volumes:
+      - ./:/workspace
+      - shared_env:/shared
+    env_file:
+      - .env
+    environment:
+      TFVARS_FILE: ${TFVARS_FILE:-environments/dev.tfvars}
+    entrypoint: ["/bin/sh", "./export-env.sh"]
+
+  migrate:
+    build: .
+    depends_on:
+      terraform:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    volumes:
+      - shared_env:/shared
+    command: >
+      sh -c "
+        sh ./scripts/migrate.sh &&
+        npx prisma generate
+      "
+
+  api:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    volumes:
+      - shared_env:/shared
+    ports:
+      - "${PORT:-3333}:${PORT:-3333}"
+    command: >
+      sh -c "
+        export $(cat /shared/.env.generated | xargs) &&
+        node dist/server.js
+      "
+
+volumes:
+  shared_env:
